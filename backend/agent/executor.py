@@ -168,11 +168,13 @@ class GenerateExecutor:
         proposal = self.generator.propose(context.goal, repo_context)
         # Hand the proposal to later steps (validate, draft PR).
         context.prior_outputs[FIX_PROPOSAL_KEY] = proposal
+        # Any validation from an earlier generation belongs to a different proposal.
+        context.prior_outputs.pop(VALIDATION_RESULT_KEY, None)
         head = (
             f"Fix proposal (model={proposal.model}, "
             f"confidence={proposal.confidence:.2f}, "
             f"files_changed={proposal.files_changed}, "
-            f"is_valid={proposal.is_valid})"
+            f"is_valid={proposal.is_valid}, status={proposal.status})"
         )
         if repo_context.strip():
             context_line = "Context: repository code attached"
@@ -181,10 +183,12 @@ class GenerateExecutor:
         body = proposal.explanation
         if not proposal.is_valid:
             body += f"\n\n[!] Validation error: {proposal.validation_error}"
-        return (
-            f"{head}\n{context_line}\nDiff SHA-256: {proposal.diff_sha256}\n\n"
-            f"{body}\n\n{PATCH_MARKER}\n{proposal.diff}"
-        )
+        summary = f"{head}\n{context_line}\nDiff SHA-256: {proposal.diff_sha256}\n\n{body}"
+        if proposal.status == "no_changes":
+            return f"{summary}\n\nNo patch was proposed."
+        if not proposal.is_valid:
+            return summary
+        return f"{summary}\n\n{PATCH_MARKER}\n{proposal.diff}"
 
     def _get_repo_context(self, context: StepContext) -> str:
         saved = context.prior_outputs.get(REPO_CONTEXT_KEY)
@@ -213,6 +217,9 @@ class ValidateExecutor:
             raise StepSkipped(
                 "no fix proposal from an earlier step, so there is nothing to validate."
             )
+        if proposal.status == "no_changes" or (proposal.is_valid and not proposal.diff.strip()):
+            context.prior_outputs.pop(VALIDATION_RESULT_KEY, None)
+            raise StepSkipped("No patch was proposed; nothing to validate.")
         repo = context.prior_outputs.get(REPO_TARGET_KEY)
         if repo is not None:
             result: ValidationResult = self.pipeline.validate(proposal, repo=repo)
@@ -265,6 +272,8 @@ class DraftPRExecutor:
             raise StepSkipped(
                 "no fix proposal from an earlier step, so there is nothing to open a pull request for."
             )
+        if not proposal.is_valid or not proposal.diff.strip():
+            raise StepSkipped("No valid patch to publish; no pull request created.")
         if validation is None:
             raise StepSkipped(
                 "no validation result from an earlier step; validate the fix first."

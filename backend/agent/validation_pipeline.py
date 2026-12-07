@@ -69,10 +69,16 @@ class ValidationPipeline:
                 diff_sha256=proposal.diff_sha256,
             )
 
+        if not proposal.diff.strip():
+            return self._fatal(proposal, "No patch was proposed; nothing to validate.")
+
         try:
             targets = self._parse_targets(proposal.diff)
         except Exception as exc:
             return self._fatal(proposal, f"Failed to apply diff: {type(exc).__name__}: {exc}")
+
+        if not targets:
+            return self._fatal(proposal, "Diff contains no file changes; nothing to validate.")
 
         snapshot = None
         base_commit = ""

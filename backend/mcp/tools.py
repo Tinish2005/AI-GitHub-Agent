@@ -475,11 +475,14 @@ def make_propose_fix_tool(generator: FixGenerator) -> Tool:
             f"Confidence: {proposal.confidence:.2f}\n"
             f"Files changed: {proposal.files_changed} "
             f"(+{proposal.total_added} / -{proposal.total_removed})\n"
-            f"Valid diff: {proposal.is_valid}"
+            f"Valid diff: {proposal.status == 'fix_proposed'}"
         )
+        if proposal.status == "no_changes":
+            return f"{head}\nStatus: no_changes\n\nExplanation:\n{proposal.explanation}\n\nNo patch was proposed."
         if not proposal.is_valid:
             head += f"\nValidation error: {proposal.validation_error}"
-        return f"{head}\n\nExplanation:\n{proposal.explanation}\n\nDiff:\n{proposal.diff}"
+            return f"{head}\nStatus: invalid_response\n\nExplanation:\n{proposal.explanation}"
+        return f"{head}\nStatus: fix_proposed\n\nExplanation:\n{proposal.explanation}\n\nDiff:\n{proposal.diff}"
 
     return Tool(
         name="propose_fix",
@@ -508,6 +511,8 @@ def make_validate_fix_tool(generator: FixGenerator, validator: ValidationPipelin
         if not goal:
             raise ValueError("Param 'goal' is required and must be non-empty.")
         proposal = generator.propose(goal, context)
+        if proposal.status == "no_changes" or (proposal.is_valid and not proposal.diff.strip()):
+            return f"Validation skipped: no patch was proposed.\n{proposal.explanation}"
         result: ValidationResult = validator.validate(proposal)
         head = (
             f"Validation for goal: {goal}\n"
@@ -559,6 +564,9 @@ def make_draft_pr_tool(
             raise ValueError("Params 'owner' and 'repo' are required.")
 
         proposal = generator.propose(goal, context)
+        if not proposal.is_valid or not proposal.diff.strip():
+            reason = proposal.validation_error or "No patch was proposed."
+            return f"Draft PR skipped: {reason}\n  created: False"
         validation = validator.validate(proposal)
 
         from backend.agent.draft_pr_models import DraftPRRequest

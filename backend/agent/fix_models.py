@@ -9,6 +9,7 @@ a draft PR.
 from __future__ import annotations
 
 import hashlib
+from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field, field_validator
 
@@ -44,11 +45,11 @@ class FixProposal(BaseModel):
 
     goal: str = Field(min_length=1, description="The user goal that produced this proposal.")
     explanation: str = Field(min_length=1, description="Plain-English rationale for the fix.")
-    diff: str = Field(min_length=1, description="Full unified-diff text.")
+    diff: str = Field(description="Unified diff text; empty for a no-change outcome.")
     hunks: tuple = Field(default_factory=tuple, description="Per-file change summary.")
     model: str = Field(min_length=1, description="LLM model identifier used.")
     confidence: float = Field(ge=0.0, le=1.0, description="Model / heuristic confidence in the fix.")
-    is_valid: bool = Field(default=True, description="True if the diff parsed cleanly.")
+    is_valid: bool = Field(default=True, description="True for a valid patch or a legitimate no-change outcome.")
     validation_error: str = Field(default="", description="Reason the diff was rejected, if any.")
 
     @field_validator("confidence")
@@ -60,6 +61,16 @@ class FixProposal(BaseModel):
         if v > 1.0:
             return 1.0
         return v
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def status(self) -> Literal["fix_proposed", "no_changes", "invalid_response"]:
+        """Derive the outcome without duplicating the existing validity flag."""
+        if not self.is_valid:
+            return "invalid_response"
+        if self.diff == "":
+            return "no_changes"
+        return "fix_proposed"
 
     @computed_field(description="SHA-256 of the diff text. Every stage shows the same value for the same diff.")  # type: ignore[prop-decorator]
     @property

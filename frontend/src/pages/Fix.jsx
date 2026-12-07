@@ -3,7 +3,7 @@ import { api } from '../api';
 import { useAppStore } from '../store/appStore';
 import { FormattedMarkdown } from '../components/FormattedOutput';
 import DiffView from '../components/DiffView';
-import { hasRealChanges } from '../components/diffUtil';
+import { proposalOutcome } from '../components/diffUtil';
 import ErrorNotice from '../components/ErrorNotice';
 
 export default function Fix() {
@@ -14,6 +14,9 @@ export default function Fix() {
   const [validation, setValidation] = useState(null);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(false);
+  const outcome = proposalOutcome(proposal);
+  const noChange = outcome === 'no_changes';
+  const usable = outcome === 'fix_proposed';
 
   const fail = (err) => {
     setError(err);
@@ -31,7 +34,9 @@ export default function Fix() {
     try {
       const data = await api.fixPropose({ goal: g, owner: target.owner, repo: target.repo, ref: target.ref });
       setProposal({ ...data, goal: data.goal || g });
-      logActivity('Fix', `Proposed a fix for ${activeRepo}: "${g.slice(0, 50)}"`);
+      const resultOutcome = proposalOutcome(data);
+      const action = resultOutcome === 'fix_proposed' ? 'Proposed a fix' : resultOutcome === 'no_changes' ? 'No patch proposed' : 'Invalid fix response';
+      logActivity('Fix', `${action} for ${activeRepo}: "${g.slice(0, 50)}"`);
     } catch (err) {
       fail(err);
     } finally {
@@ -41,7 +46,7 @@ export default function Fix() {
   };
 
   const validate = async () => {
-    if (!proposal || !target || busy) return;
+    if (!usable || !target || busy) return;
     setBusy('validate');
     setError(null);
     try {
@@ -56,6 +61,7 @@ export default function Fix() {
   };
 
   const copyDiff = async () => {
+    if (!usable) return;
     try {
       await navigator.clipboard.writeText(proposal.diff);
       setCopied(true);
@@ -69,8 +75,6 @@ export default function Fix() {
     return <div className="pg"><div className="card muted" style={{ fontSize: 12.5 }}>Select or index a repository first.</div></div>;
   }
 
-  const noChange = !!proposal && proposal.is_valid && !hasRealChanges(proposal.diff);
-  const usable = !!proposal && proposal.is_valid && !noChange;
   const sameDiff = validation && proposal && validation.diff_sha256 === proposal.diff_sha256;
 
   return (
@@ -108,7 +112,7 @@ export default function Fix() {
       {proposal && (
         <div className="card">
           <div className="row-between" style={{ marginBottom: 8 }}>
-            <span className="badge badge-blue">Proposed fix</span>
+            <span className={`badge ${usable ? 'badge-blue' : noChange ? 'badge-gray' : 'badge-amber'}`}>{usable ? 'Proposed fix' : noChange ? 'No changes' : 'Invalid response'}</span>
             <span className="mono muted" style={{ fontSize: 10.5 }}>
               {proposal.model || ''}
               {usable && typeof proposal.confidence === 'number' && (
@@ -119,12 +123,12 @@ export default function Fix() {
 
           {!usable ? (
             <>
-              <div className="notice notice-amber">
+              <div className={`notice ${noChange ? 'notice-neutral' : 'notice-amber'}`}>
                 <div>
-                  <div className="notice-title">{noChange ? 'The AI did not propose any change' : 'The AI did not return a usable diff'}</div>
+                  <div className="notice-title">{noChange ? 'No changes proposed' : 'The AI did not return a usable diff'}</div>
                   <div className="notice-text">
                     {noChange
-                      ? 'Its explanation below says why. There is nothing to validate. Describe the problem more specifically (the function or file, and what goes wrong) to get a patch.'
+                      ? 'No patch was generated. There is nothing to validate. The explanation below is the model’s assessment of the supplied code context, not proof that the repository is bug-free.'
                       : `${proposal.validation_error || 'The answer had no valid diff.'} This happens now and then. Click Propose Fix again, or describe the change more specifically.`}
                   </div>
                 </div>
@@ -147,7 +151,7 @@ export default function Fix() {
             </>
           )}
 
-          {validation && (
+          {usable && validation && (
             <div style={{ marginTop: 14 }} className={`notice ${validation.passed ? 'notice-green' : 'notice-red'}`}>
               <div style={{ flex: 1 }}>
                 <div className="notice-title">{validation.passed ? 'Passed' : 'Validation failed'}</div>

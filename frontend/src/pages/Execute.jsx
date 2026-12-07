@@ -4,7 +4,7 @@ import { api } from '../api';
 import { useAppStore } from '../store/appStore';
 import ErrorNotice from '../components/ErrorNotice';
 import StepOutput from '../components/StepOutput';
-import { stepOutcome, analysisFoundNothing } from '../components/stepOutcome';
+import { stepOutcome, analysisFoundNothing, generationOutcome } from '../components/stepOutcome';
 
 export default function Execute() {
   const { target, activeRepo, suggestions, logActivity, refreshStats, markUnreachable, aiLeft } = useAppStore();
@@ -55,7 +55,7 @@ export default function Execute() {
   const limitHit = !!limitStep;
   const hourly = limitHit && /this hour/i.test(`${limitStep.output || ''} ${limitStep.error || ''}`);
   // A patch was written even though the analysis found nothing: the patch is a guess.
-  const guessed = steps.some(analysisFoundNothing) && steps.some((s) => s.kind === 'generate' && /is_valid=True/.test(s.output || ''));
+  const guessed = steps.some(analysisFoundNothing) && steps.some((s) => generationOutcome(s) === 'fix_proposed');
 
   return (
     <div className="pg">

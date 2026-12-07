@@ -9,6 +9,8 @@ never need the library installed.
 
 from __future__ import annotations
 
+from copy import deepcopy
+
 
 class GeminiLLMClient:
     """Real Google Gemini implementation of the LLMClient protocol."""
@@ -48,3 +50,16 @@ class GeminiLLMClient:
         )
         text = getattr(response, "text", "") or ""
         return text.strip()
+
+    def complete_json(self, system_prompt: str, user_prompt: str, *, schema: dict) -> str:
+        """Request a structured JSON response for this call only."""
+        client = self._ensure_client()
+        response = client.generate_content(
+            f"{system_prompt}\n\n{user_prompt}",
+            generation_config={
+                "temperature": self._temperature,
+                "response_mime_type": "application/json",
+                "response_schema": deepcopy(schema),
+            },
+        )
+        return (getattr(response, "text", "") or "").strip()

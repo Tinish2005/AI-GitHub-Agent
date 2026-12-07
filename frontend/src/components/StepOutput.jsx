@@ -2,8 +2,8 @@ import DiffView from './DiffView';
 
 import { stepOutcome } from './stepOutcome';
 
-const DOT = { ok: 'dot-ok', bad: 'dot-bad', skip: 'dot-skip', warn: 'dot-warn' };
-const BADGE = { ok: 'badge-green', bad: 'badge-amber', skip: 'badge-gray', warn: 'badge-amber' };
+const DOT = { ok: 'dot-ok', bad: 'dot-bad', skip: 'dot-skip', warn: 'dot-warn', neutral: 'dot-skip' };
+const BADGE = { ok: 'badge-green', bad: 'badge-amber', skip: 'badge-gray', warn: 'badge-amber', neutral: 'badge-gray' };
 
 // Text output of a step. Fenced "diff" blocks are shown with colours; everything else as plain text.
 function Body({ text }) {

@@ -670,7 +670,14 @@ def create_app() -> FastAPI:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             source, warning = "regenerated", REGENERATED_WARNING
             logger.warning("/fix/validate generated its own diff (no reviewed proposal was sent).")
-        result = validator.validate(proposal, repo=body.repo_target())
+        if proposal.status == "no_changes" or (proposal.is_valid and not proposal.diff.strip()):
+            result = ValidationResult(
+                proposal_goal=proposal.goal, passed=False, score=0.0,
+                error="No patch was proposed; nothing to validate.",
+                diff_sha256=proposal.diff_sha256,
+            )
+        else:
+            result = validator.validate(proposal, repo=body.repo_target())
         return result.model_copy(update={"diff_source": source, "warning": warning})
 
     @app.post("/fix/pr", response_model=DraftPRResult, tags=["agent"])
@@ -700,6 +707,11 @@ def create_app() -> FastAPI:
             logger.warning("/fix/pr generated its own diff (ALLOW_REGENERATED_PR is on).")
         else:
             raise HTTPException(status_code=422, detail=PR_NEEDS_REVIEWED_MESSAGE)
+        if not proposal.is_valid or not proposal.diff.strip():
+            return DraftPRResult(
+                created=False, skipped_reason=proposal.validation_error or "No patch was proposed.",
+                diff_sha256=proposal.diff_sha256, diff_source=source, warning=warning,
+            )
         validation = validator.validate(
             proposal,
             repo=RepoTarget(owner=body.owner, repo=body.repo, ref=body.base_branch or None),

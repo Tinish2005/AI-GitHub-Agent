@@ -308,9 +308,19 @@ class BudgetedLLM:
         return getattr(self._inner, "model", "unknown")
 
     def complete(self, system_prompt: str, user_prompt: str) -> str:
+        return self._charged_call(self._inner.complete, system_prompt, user_prompt)
+
+    def complete_json(self, system_prompt: str, user_prompt: str, *, schema: dict) -> str:
+        """Preserve the same budget and error handling for structured calls."""
+        structured = getattr(self._inner, "complete_json", None)
+        if callable(structured):
+            return self._charged_call(structured, system_prompt, user_prompt, schema=schema)
+        return self.complete(system_prompt, user_prompt)
+
+    def _charged_call(self, complete, *args, **kwargs) -> str:
         self._guard.charge_ai_call(self._ip, is_admin=self._is_admin)
         try:
-            return self._inner.complete(system_prompt, user_prompt)
+            return complete(*args, **kwargs)
         except LimitError:
             raise
         except Exception as exc:

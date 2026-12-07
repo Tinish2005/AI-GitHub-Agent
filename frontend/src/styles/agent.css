@@ -504,6 +504,7 @@ body {
 .notice { display: flex; align-items: flex-start; gap: 12px; padding: 10px 14px; border-radius: 8px; border: 1px solid; font-size: 12px; }
 .notice-title { font-weight: 700; margin-bottom: 2px; }
 .notice-text { line-height: 1.55; }
+.notice-neutral { background: #F4F3EF; border-color: #E2DFD7; color: #52525B; }
 .notice-amber { background: #fffbeb; border-color: #fde68a; color: #92400e; }
 .notice-red { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
 .notice-green { background: #f0fdfa; border-color: #99f6e4; color: #0f766e; }

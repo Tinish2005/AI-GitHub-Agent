@@ -65,20 +65,13 @@ def test_pipeline_applies_new_file_diff(tmp_path: Path) -> None:
 
 
 def test_pipeline_handles_empty_diff_gracefully(tmp_path: Path) -> None:
-    """
-    When unidiff parses 'garbage' as zero file changes, the pipeline
-    doesn't crash. All checks are skipped (nothing to validate) and
-    the pipeline reports passed=True with a perfect score. This is
-    correct defensive behavior - no files were touched, so no rules
-    were violated.
-    """
+    """Zero changed files must never count as a successfully validated patch."""
     p = ValidationPipeline(checks=(SyntaxCheck(),), sandbox_parent=tmp_path)
     proposal = _proposal("garbage that is not a diff")
     result = p.validate(proposal)
-    # No fatal error, all checks skipped, passed=True by convention.
-    assert result.error == ""
-    assert all(c.skipped for c in result.checks)
-    assert result.passed is True
+    assert result.error
+    assert result.checks == ()
+    assert result.passed is False and result.score == 0.0
 
 
 def test_pipeline_score_is_fraction_of_passed_non_skipped(tmp_path: Path) -> None:
