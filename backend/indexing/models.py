@@ -48,6 +48,7 @@ class CodeChunk(BaseModel):
         default=None,
         description="Name of the enclosing class for methods; None for top-level items.",
     )
+    is_fragment: bool = Field(default=False, description="A line-aligned excerpt of a larger symbol.")
     language: Literal["python"] = Field(
         default="python",
         description="Source language. Pinned to Python.",

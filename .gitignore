@@ -19,3 +19,5 @@ vector_db/
 # Tests
 .pytest_cache/
 .coverage
+# Temporary development archives
+*.zip

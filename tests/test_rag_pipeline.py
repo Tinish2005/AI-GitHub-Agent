@@ -113,3 +113,35 @@ def test_ask_with_empty_store_still_answers(tmp_path: Path) -> None:
     out = pipeline.ask("anything")
     assert out.source_count == 0
     assert out.used_context_chars == 0
+
+def test_ask_citations_match_budgeted_excerpts() -> None:
+    from backend.indexing.vector_store import QueryResult
+
+    class FakeStore:
+        def query(self, text, *, top_k, repo=None):
+            self.repo = repo
+            return [
+                QueryResult("large", "\n".join(f"line_{i} = {i}" for i in range(500)),
+                            {"qualified_name": "Large", "file_path": "large.py", "start_line": "50", "end_line": "549"}, 0.1),
+                QueryResult("small", "def small():\n    pass",
+                            {"qualified_name": "small", "file_path": "small.py", "start_line": "1", "end_line": "2"}, 0.2),
+            ]
+
+    class RecordingLLM(EchoLLMClient):
+        def complete(self, system_prompt, user_prompt):
+            self.prompt = user_prompt
+            return "See [1] and [2]."
+
+    store, llm = FakeStore(), RecordingLLM()
+    pipeline = RAGPipeline(vector_store=store, llm=llm, budget_chars=500)
+    result = pipeline.ask("Question?", repo="psf/requests")
+    assert store.repo == "psf/requests"
+    context = llm.prompt.split("Context:\n", 1)[1][:-1]
+    assert len(context) == result.used_context_chars <= 500
+    assert [s.chunk_id for s in result.sources] == ["large", "small"]
+    source = result.sources[0]
+    assert source.start_line == 50 and source.end_line < 549
+    assert f"large.py:50-{source.end_line}" in context
+    assert f"line_{source.end_line - 50} = " in context
+    assert f"line_{source.end_line - 49} = " not in context
+    assert "[2] small" in context

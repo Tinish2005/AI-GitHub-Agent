@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import textwrap
 from pathlib import Path
 
 from backend.indexing.models import ChunkMetadata, CodeChunk
@@ -41,7 +42,10 @@ def extract_metadata(
     module path falls back to the file's stem (e.g. `ast_parser`).
     """
     file_imports = _extract_file_imports(chunk.file_path)
-    chunk_calls = _extract_calls(chunk.source)
+    chunk_calls = (
+        _fragment_calls(chunk, _read_source(chunk.file_path))
+        if chunk.is_fragment else _extract_calls(chunk.source)
+    )
     return ChunkMetadata(
         qualified_name=chunk.qualified_name,
         file_path=chunk.file_path,
@@ -62,7 +66,8 @@ def extract_metadata_for_chunks(
     Build metadata for a batch of chunks, caching file-level imports.
 
     Two chunks from the same file share the same `imports` tuple, so we
-    parse each file's imports exactly once.
+    parse each file's imports exactly once. Fragment call locations are also
+    cached per file, since a source excerpt may not parse by itself.
 
     `file_sources` maps a file path to its full text. Use it when the files
     are not on disk (for example, files fetched from the GitHub API): the
@@ -70,6 +75,7 @@ def extract_metadata_for_chunks(
     """
     imports_cache: dict[Path, tuple[str, ...]] = {}
     result: list[ChunkMetadata] = []
+    calls_cache: dict[Path, list[tuple[int, str]] | None] = {}
 
     for chunk in chunks:
         file_imports = imports_cache.get(chunk.file_path)
@@ -82,6 +88,18 @@ def extract_metadata_for_chunks(
                 file_imports = _extract_file_imports(chunk.file_path)
             imports_cache[chunk.file_path] = file_imports
 
+        if chunk.is_fragment and chunk.file_path not in calls_cache:
+            text = (
+                file_sources[chunk.file_path]
+                if file_sources is not None and chunk.file_path in file_sources
+                else _read_source(chunk.file_path)
+            )
+            calls_cache[chunk.file_path] = _calls_with_lines(text)
+        calls = (
+            _fragment_calls(chunk, None, indexed=calls_cache.get(chunk.file_path))
+            if chunk.is_fragment else _extract_calls(chunk.source)
+        )
+
         result.append(
             ChunkMetadata(
                 qualified_name=chunk.qualified_name,
@@ -89,7 +107,7 @@ def extract_metadata_for_chunks(
                 module_path=_derive_module_path(chunk.file_path, project_root),
                 content_hash=_content_hash(chunk.source),
                 imports=file_imports,
-                calls=_extract_calls(chunk.source),
+                calls=calls,
             )
         )
 
@@ -165,6 +183,31 @@ def _imports_from_text(text: str, filename: str) -> tuple[str, ...]:
     return tuple(sorted(names))
 
 
+def _read_source(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _calls_with_lines(text: str | None) -> list[tuple[int, str]] | None:
+    if text is None:
+        return None
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return None
+    return [(n.lineno, n.func.id if isinstance(n.func, ast.Name) else n.func.attr)
+            for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, (ast.Name, ast.Attribute))]
+
+
+def _fragment_calls(chunk: CodeChunk, text: str | None, *, indexed: list[tuple[int, str]] | None = None) -> tuple[str, ...]:
+    calls = indexed if indexed is not None else _calls_with_lines(text)
+    if calls is None:
+        return _extract_calls(chunk.source)
+    return tuple(sorted({name for line, name in calls if chunk.start_line <= line <= chunk.end_line}))
+
+
 def _extract_calls(source: str) -> tuple[str, ...]:
     """
     Return the deduped, sorted tuple of call names found in a chunk.
@@ -173,7 +216,7 @@ def _extract_calls(source: str) -> tuple[str, ...]:
     Unparseable source yields an empty tuple.
     """
     try:
-        tree = ast.parse(source)
+        tree = ast.parse(textwrap.dedent(source))
     except SyntaxError:
         return ()
 

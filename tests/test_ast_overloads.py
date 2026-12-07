@@ -115,7 +115,11 @@ def test_real_requests_source_has_no_repeated_names_after_the_fix() -> None:
     requests = pytest.importorskip("requests")
     package = Path(requests.__file__).parent
     models = parse_source((package / "models.py").read_text(encoding="utf-8"), Path("src/requests/models.py"))
-    names = _names(models)
-    assert len(names) == len(set(names))
+    # Large symbols may have multiple legitimate, non-overlapping sections.
+    for name in set(_names(models)):
+        parts = sorted((c for c in models if c.qualified_name == name), key=lambda c: c.start_line)
+        if len(parts) > 1:
+            assert all(c.is_fragment for c in parts)
+            assert all(a.end_line < b.start_line for a, b in zip(parts, parts[1:]))
     encode = [c for c in models if c.qualified_name == "RequestEncodingMixin._encode_params"]
     assert len(encode) == 1 and "urlencode" in encode[0].source

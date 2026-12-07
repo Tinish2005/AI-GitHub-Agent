@@ -27,6 +27,9 @@ import numpy as np
 
 from backend.indexing.embeddings import EmbeddingService
 from backend.indexing.models import ChunkMetadata, CodeChunk
+from backend.indexing.lexical_search import fuse_rankings, lexical_rank
+from backend.indexing.file_coverage import requested_files, reserve_file_coverage
+from backend.indexing.retrieval_diversity import diversify_ranked
 
 
 DEFAULT_COLLECTION: str = "code_chunks"
@@ -141,6 +144,15 @@ class QueryResult:
     document: str
     metadata: dict[str, str]
     distance: float
+    # Higher is better. None means a legacy/semantic-only result. Keep distance
+    # as actual cosine distance for API compatibility and diagnostics.
+    retrieval_score: float | None = None
+
+
+def retrieval_order(result: QueryResult) -> tuple[bool, float, float]:
+    """Prefer fused relevance; retain distance ordering for legacy results."""
+    score = result.retrieval_score
+    return (score is None, -score if score is not None else 0.0, result.distance)
 
 
 class VectorStore:
@@ -260,11 +272,12 @@ class VectorStore:
         *,
         top_k: int = 5,
         repo: str | None = None,
+        hybrid: bool = True,
     ) -> list[QueryResult]:
-        """Return the top-k nearest chunks to `text`.
+        """Return top-k code chunks using cosine and lexical rank fusion.
 
-        With `repo` ("owner/name"), only chunks labelled with that repo are
-        searched. Chunks without a label never match a repo-scoped search.
+        Both searches use the same repository scope. Set hybrid=False for
+        semantic-only comparison. No extra embedding calls are required.
         """
         if not text:
             raise ValueError("Query text must be non-empty.")
@@ -275,33 +288,49 @@ class VectorStore:
         if not self._ids or self._vectors is None or self._vectors.size == 0:
             return []
 
-        q = np.asarray(self._embeddings.embed_text(text), dtype=np.float32)
-        q = _l2_normalize(q.reshape(1, -1))[0]
-
-        # A model or size mismatch used to return an empty list silently. Say so.
-        self._check_compatible(int(q.shape[0]), self._embeddings.active_model_name)
-
-        # Cosine similarity = dot product when both sides are L2-normalized.
-        similarities = self._vectors @ q
-        # Convert to a distance in [0, 2]; smaller = closer.
-        distances = 1.0 - similarities
-
-        candidates = len(self._ids)
+        candidates = np.arange(len(self._ids))
         if repo is not None and repo.strip():
             wanted = repo.strip().lower()
-            mask = np.array(
-                [str(m.get("repo", "")).strip().lower() == wanted for m in self._metadatas],
-                dtype=bool,
-            )
-            candidates = int(mask.sum())
-            if candidates == 0:
-                return []
-            distances = np.where(mask, distances, np.inf)
+            candidates = np.array([
+                i for i, m in enumerate(self._metadatas)
+                if str(m.get("repo", "")).strip().lower() == wanted
+            ], dtype=np.intp)
+        if not len(candidates):
+            return []
 
-        k = min(top_k, candidates)
-        # argpartition is O(N); take top-k smallest distances and then sort them.
-        partitioned = np.argpartition(distances, k - 1)[:k]
-        order = partitioned[np.argsort(distances[partitioned])]
+        q = np.asarray(self._embeddings.embed_text(text), dtype=np.float32)
+        q = _l2_normalize(q.reshape(1, -1))[0]
+        self._check_compatible(int(q.shape[0]), self._embeddings.active_model_name)
+
+        # Clip floating-point roundoff, not the lexical score, into [0, 2].
+        distances = np.clip(1.0 - self._vectors @ q, 0.0, 2.0)
+        k = min(top_k, len(candidates))
+        # Stable ordering is inexpensive at the configured public index size.
+        semantic = candidates[np.argsort(distances[candidates], kind="stable")]
+        scores: dict[int, float] = {}
+        order = semantic[:k]
+        if hybrid:
+            pool = min(len(candidates), max(20, 4 * k))
+            lexical = lexical_rank(text, self._documents, self._metadatas, candidates)
+            if lexical:
+                scores = fuse_rankings(semantic[:pool], lexical[:pool])
+                ranked = sorted(scores, key=lambda i: (-scores[i], distances[i], i))
+                order = diversify_ranked(ranked, self._documents, self._metadatas, k)
+            refs = requested_files(text)
+            if refs:
+                # Explicit references can reach candidates outside the bounded pool.
+                full_scores = fuse_rankings(semantic, lexical)
+                ranked = sorted(full_scores, key=lambda i: (-full_scores[i], distances[i], i))
+                preferred = list(dict.fromkeys([*order, *ranked]))
+                reserved = reserve_file_coverage(refs, preferred, self._metadatas, k)
+                # Retain the ordinary hybrid result if all requested files are
+                # already represented. Otherwise reserve coverage and diversify
+                # the remaining slots without altering actual cosine distances.
+                if not set(reserved).issubset(set(order)):
+                    scores = full_scores
+                    selected = diversify_ranked(preferred, self._documents,
+                                                 self._metadatas, k, reserved=reserved)
+                    order = sorted(selected, key=lambda i: (-scores[i], distances[i], i))
 
         return [
             QueryResult(
@@ -309,6 +338,7 @@ class VectorStore:
                 document=self._documents[i],
                 metadata=dict(self._metadatas[i]),
                 distance=float(distances[i]),
+                retrieval_score=scores.get(int(i)),
             )
             for i in order
         ]
@@ -492,6 +522,8 @@ def _meta_to_dict(
         "end_line": str(chunk.end_line),
         "language": chunk.language,
     }
+    if chunk.is_fragment:
+        out["is_fragment"] = "true"
     if chunk.parent is not None:
         out["parent"] = chunk.parent
     if metadata is not None:

@@ -2,9 +2,10 @@
 AST-based parser for Python source files.
 
 Walks a Python file's abstract syntax tree and produces a list of `CodeChunk`s
-— one per top-level function, top-level class, and per method inside any class.
+— small functions/classes/methods stay intact; oversized symbols are split into
+line-aligned sections, with methods indexed independently of large classes.
 Functions marked @overload are type-hint stubs and are skipped when the real
-function is defined too (the class chunk still contains them).
+function is defined too (small, intact class chunks still contain them).
 """
 
 from __future__ import annotations
@@ -17,6 +18,10 @@ from backend.indexing.models import ChunkType, CodeChunk
 
 # Type alias for "anything we treat as a function-like node".
 FuncNode = ast.FunctionDef | ast.AsyncFunctionDef
+
+# Character rather than token limits: matches the context assembler's units.
+MAX_CHUNK_CHARS = 3000
+MAX_CHUNK_LINES = 90
 
 
 def _is_overload(node: FuncNode) -> bool:
@@ -91,8 +96,69 @@ def _iter_methods(class_node: ast.ClassDef) -> Iterable[FuncNode]:
             yield child
 
 
+def _start(node: FuncNode | ast.ClassDef) -> int:
+    return min([node.lineno, *(d.lineno for d in node.decorator_list)])
+
+
+def _fits(lines: list[str], start: int, end: int) -> bool:
+    return end - start + 1 <= MAX_CHUNK_LINES and len("\n".join(lines[start - 1:end])) <= MAX_CHUNK_CHARS
+
+
+def _sections(chunk: CodeChunk, lines: list[str], start: int, end: int) -> list[CodeChunk]:
+    """Split a contiguous source range without inventing lines or symbol names.
+
+    Keep an indivisible overlong source line intact. A section is a retrieval
+    excerpt, not necessarily an independently executable Python program.
+    """
+    out = []
+    while start <= end:
+        while start <= end and not lines[start - 1].strip():
+            start += 1
+        if start > end:
+            break
+        stop = start
+        size = len(lines[start - 1])
+        while stop < end and stop - start + 1 < MAX_CHUNK_LINES:
+            extra = 1 + len(lines[stop])
+            if size + extra > MAX_CHUNK_CHARS:
+                break
+            size += extra
+            stop += 1
+        last = stop
+        while last > start and not lines[last - 1].strip():
+            last -= 1
+        out.append(chunk.model_copy(update={
+            "source": "\n".join(lines[start - 1:last]),
+            "start_line": start, "end_line": last, "is_fragment": True,
+        }))
+        start = stop + 1
+    return out
+
+
+def _bounded(chunk: CodeChunk, node: FuncNode | ast.ClassDef, lines: list[str]) -> list[CodeChunk]:
+    start, end = _start(node), chunk.end_line
+    if _fits(lines, start, end):
+        # Retain decorators which ast.get_source_segment omits.
+        if start != chunk.start_line:
+            return [chunk.model_copy(update={"start_line": start, "source": "\n".join(lines[start - 1:end])})]
+        return [chunk]
+    if isinstance(node, ast.ClassDef):
+        # Keep the class declaration, docstring and non-method body regions;
+        # the direct methods (including overload stubs) are handled separately.
+        out = []
+        cursor = start
+        for method in _iter_methods(node):
+            out.extend(_sections(chunk, lines, cursor, _start(method) - 1))
+            cursor = method.end_lineno + 1
+        out.extend(_sections(chunk, lines, cursor, end))
+        return out
+    return _sections(chunk, lines, start, end)
+
+
 def parse_source(source: str, file_path: Path) -> list[CodeChunk]:
     """Parse a Python source string into a flat list of `CodeChunk`s."""
+    source = source.replace("\r\n", "\n").replace("\r", "\n")
+    lines = source.split("\n")
     try:
         tree = ast.parse(source, filename=str(file_path))
     except SyntaxError:
@@ -118,7 +184,7 @@ def parse_source(source: str, file_path: Path) -> list[CodeChunk]:
                 parent=None,
             )
             if chunk is not None:
-                chunks.append(chunk)
+                chunks.extend(_bounded(chunk, node, lines))
 
         elif isinstance(node, ast.ClassDef):
             class_chunk = _build_chunk(
@@ -131,7 +197,7 @@ def parse_source(source: str, file_path: Path) -> list[CodeChunk]:
                 parent=None,
             )
             if class_chunk is not None:
-                chunks.append(class_chunk)
+                chunks.extend(_bounded(class_chunk, node, lines))
 
             for method in _skip_stubs(_iter_methods(node)):
                 method_chunk = _build_chunk(
@@ -144,7 +210,7 @@ def parse_source(source: str, file_path: Path) -> list[CodeChunk]:
                     parent=node.name,
                 )
                 if method_chunk is not None:
-                    chunks.append(method_chunk)
+                    chunks.extend(_bounded(method_chunk, method, lines))
 
     return chunks
 
