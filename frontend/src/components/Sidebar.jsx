@@ -7,19 +7,18 @@ export default function Sidebar() {
   const linkClass = ({ isActive }) => (isActive ? 'nav-item active' : 'nav-item');
   const ready = server === 'ready';
   const status = ready
-    ? { text: 'Online', color: '#10b981' }
+    ? { text: 'Online', color: '#0f766e' }
     : server === 'down'
-      ? { text: 'Not responding', color: '#ef4444' }
-      : { text: 'Waking up', color: '#f59e0b' };
+      ? { text: 'Not responding', color: '#dc2626' }
+      : { text: 'Waking up', color: '#d97706' };
 
   return (
     <div className="sidebar">
       <NavLink to="/" className="brand">
         <div className="brand-icon">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12 2L2 7l10 5 10-5-10-5z" />
-            <path d="M2 17l10 5 10-5" />
-            <path d="M2 12l10 5 10-5" />
+            <polyline points="16 18 22 12 16 6" />
+            <polyline points="8 6 2 12 8 18" />
           </svg>
         </div>
         <div>

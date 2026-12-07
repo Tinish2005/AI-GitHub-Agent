@@ -14,7 +14,7 @@ function renderInlineText(text) {
     if (part.startsWith('**') && part.endsWith('**')) {
       const inner = part.slice(2, -2);
       return (
-        <strong key={idx} style={{ fontWeight: 700, color: '#0f172a' }}>
+        <strong key={idx} style={{ fontWeight: 700, color: '#18181B' }}>
           {renderInlineText(inner)}
         </strong>
       );
@@ -25,9 +25,9 @@ function renderInlineText(text) {
         <code
           key={idx}
           style={{
-            background: '#eef2ff',
-            color: '#4338ca',
-            border: '1px solid #c7d2fe',
+            background: '#F4F3EF',
+            color: '#18181B',
+            border: '1px solid #E2DFD7',
             padding: '1px 5px',
             borderRadius: 4,
             fontSize: '11px',
@@ -48,9 +48,9 @@ function renderInlineText(text) {
             fontSize: '10px',
             fontFamily: 'monospace',
             fontWeight: 700,
-            color: '#4f46e5',
-            background: '#eef2ff',
-            border: '1px solid #c7d2fe',
+            color: '#0f766e',
+            background: '#f0fdfa',
+            border: '1px solid #99f6e4',
             padding: '1px 5px',
             borderRadius: 999,
             margin: '0 2px',
@@ -138,7 +138,7 @@ export function FormattedMarkdown({ text, style }) {
       {elements.map((el, idx) => {
         if (el.type === 'p') {
           return (
-            <p key={idx} style={{ margin: 0, fontSize: 12.5, lineHeight: 1.65, color: '#334155' }}>
+            <p key={idx} style={{ margin: 0, fontSize: 12.5, lineHeight: 1.65, color: '#3F3F46' }}>
               {renderInlineText(el.text)}
             </p>
           );
@@ -158,14 +158,14 @@ export function FormattedMarkdown({ text, style }) {
           return (
             <div key={idx} style={{ display: 'flex', flexDirection: 'column', gap: 8, margin: '4px 0' }}>
               {el.items.map((item, itemIdx) => (
-                <div key={itemIdx} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 12.5, lineHeight: 1.65, color: '#334155' }}>
+                <div key={itemIdx} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 12.5, lineHeight: 1.65, color: '#3F3F46' }}>
                   <span
                     style={{
                       width: 20,
                       height: 20,
                       borderRadius: '50%',
-                      background: '#eef2ff',
-                      color: '#4f46e5',
+                      background: '#f0fdfa',
+                      color: '#0f766e',
                       fontSize: 10.5,
                       fontWeight: 700,
                       display: 'flex',
@@ -188,8 +188,8 @@ export function FormattedMarkdown({ text, style }) {
           return (
             <div key={idx} style={{ display: 'flex', flexDirection: 'column', gap: 6, margin: '2px 0 2px 14px' }}>
               {el.items.map((item, itemIdx) => (
-                <div key={itemIdx} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12, lineHeight: 1.6, color: '#475569' }}>
-                  <span style={{ color: '#818cf8', fontSize: 14, lineHeight: '18px' }}>&bull;</span>
+                <div key={itemIdx} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12, lineHeight: 1.6, color: '#52525B' }}>
+                  <span style={{ color: '#14b8a6', fontSize: 14, lineHeight: '18px' }}>&bull;</span>
                   <div style={{ flex: 1 }}>{renderInlineText(item)}</div>
                 </div>
               ))}
@@ -211,13 +211,13 @@ export function ExecutionStepBody({ kind, status, output }) {
   if (!output) {
     if (status === 'pending') {
       return (
-        <span style={{ fontSize: 12, color: '#94a3b8', fontStyle: 'italic' }}>
+        <span style={{ fontSize: 12, color: '#A1A1AA', fontStyle: 'italic' }}>
           Queued for execution...
         </span>
       );
     }
     return (
-      <span style={{ fontSize: 12, color: '#64748b' }}>
+      <span style={{ fontSize: 12, color: '#71717A' }}>
         Completed successfully.
       </span>
     );
@@ -236,10 +236,10 @@ export function ExecutionStepBody({ kind, status, output }) {
       return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 4 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: 11, fontWeight: 700, color: '#4f46e5', background: '#eef2ff', padding: '2px 8px', borderRadius: 4 }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: '#0f766e', background: '#f0fdfa', padding: '2px 8px', borderRadius: 4 }}>
               {matches.length} Code Chunks Retrieved
             </span>
-            <span style={{ fontSize: 11, color: '#94a3b8' }}>
+            <span style={{ fontSize: 11, color: '#A1A1AA' }}>
               Indexed Vector Embeddings
             </span>
           </div>
@@ -260,19 +260,19 @@ export function ExecutionStepBody({ kind, status, output }) {
                     justifyContent: 'space-between',
                     padding: '8px 12px',
                     background: '#ffffff',
-                    border: '1px solid #e2e8f0',
+                    border: '1px solid #E2DFD7',
                     borderRadius: 6,
                     fontSize: 11.5,
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflow: 'hidden' }}>
-                    <span style={{ color: '#94a3b8', fontFamily: 'monospace', fontSize: 10.5, width: 14 }}>
+                    <span style={{ color: '#A1A1AA', fontFamily: 'monospace', fontSize: 10.5, width: 14 }}>
                       #{idx + 1}
                     </span>
-                    <code style={{ fontWeight: 600, color: '#1e293b', background: '#f8fafc', padding: '1px 5px', borderRadius: 4, border: '1px solid #e2e8f0' }}>
+                    <code style={{ fontWeight: 600, color: '#27272A', background: '#F9F8F5', padding: '1px 5px', borderRadius: 4, border: '1px solid #E2DFD7' }}>
                       {symbol}
                     </code>
-                    <span style={{ color: '#64748b', fontFamily: 'monospace', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span style={{ color: '#71717A', fontFamily: 'monospace', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {file}
                     </span>
                   </div>
@@ -280,8 +280,8 @@ export function ExecutionStepBody({ kind, status, output }) {
                     style={{
                       fontSize: 10,
                       fontWeight: 600,
-                      color: relevance >= 55 ? '#065f46' : '#475569',
-                      background: relevance >= 55 ? '#ecfdf5' : '#f1f5f9',
+                      color: relevance >= 55 ? '#0f766e' : '#52525B',
+                      background: relevance >= 55 ? '#f0fdfa' : '#F4F3EF',
                       padding: '1px 6px',
                       borderRadius: 4,
                       flexShrink: 0,
@@ -342,7 +342,7 @@ export function ExecutionStepBody({ kind, status, output }) {
         </div>
 
         {explanation && (
-          <div style={{ background: '#ffffff', padding: '12px 14px', borderRadius: 6, border: '1px solid #e2e8f0' }}>
+          <div style={{ background: '#ffffff', padding: '12px 14px', borderRadius: 6, border: '1px solid #E2DFD7' }}>
             <FormattedMarkdown text={explanation} />
           </div>
         )}
@@ -380,16 +380,16 @@ export function ExecutionStepBody({ kind, status, output }) {
             marginTop: 4,
             padding: '10px 14px',
             background: '#ffffff',
-            border: '1px solid #e2e8f0',
+            border: '1px solid #E2DFD7',
             borderRadius: 6,
             fontSize: 12,
-            color: '#64748b',
+            color: '#71717A',
             display: 'flex',
             alignItems: 'center',
             gap: 8,
           }}
         >
-          <span style={{ color: '#94a3b8' }}>&bull;</span>
+          <span style={{ color: '#A1A1AA' }}>&bull;</span>
           <span>
             Validation suite deferred: Awaiting verified patch proposal from previous step.
           </span>
@@ -416,7 +416,7 @@ export function ExecutionStepBody({ kind, status, output }) {
                   justifyContent: 'space-between',
                   padding: '7px 12px',
                   background: '#ffffff',
-                  border: '1px solid #e2e8f0',
+                  border: '1px solid #E2DFD7',
                   borderRadius: 6,
                   fontSize: 11.5,
                 }}
@@ -425,7 +425,7 @@ export function ExecutionStepBody({ kind, status, output }) {
                   <span className={`badge ${isPass ? 'badge-green' : isFail ? 'badge-red' : 'badge-gray'}`}>
                     {isPass ? 'PASS' : isFail ? 'FAIL' : 'SKIP'}
                   </span>
-                  <span style={{ fontWeight: 500, color: '#1e293b' }}>{cleanText}</span>
+                  <span style={{ fontWeight: 500, color: '#27272A' }}>{cleanText}</span>
                 </div>
               </div>
             );
@@ -437,7 +437,7 @@ export function ExecutionStepBody({ kind, status, output }) {
 
   // 4. GENERAL / ANALYZE / DEFAULT STEP
   return (
-    <div style={{ marginTop: 4, background: '#ffffff', padding: '12px 14px', borderRadius: 6, border: '1px solid #e2e8f0' }}>
+    <div style={{ marginTop: 4, background: '#ffffff', padding: '12px 14px', borderRadius: 6, border: '1px solid #E2DFD7' }}>
       <FormattedMarkdown text={rawText} />
     </div>
   );

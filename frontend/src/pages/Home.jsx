@@ -10,54 +10,109 @@ const fmtDate = (iso) => {
 };
 
 // Arc diagram of the import links between the largest files. All numbers come from GET /stats.
+// Files run left to right from "imports others" to "imported by others". The selected file's
+// links are coloured (teal = it imports, copper = imports it); every other link stays faint.
+const C_OUT = '#0f766e';
+const C_IN = '#b45309';
+
 function DependencyMap({ files, edges, selected, onSelect }) {
   const W = 1000;
-  const baseY = 200;
+  const baseY = 195;
   const maxChunks = Math.max(...files.map((f) => f.chunks), 1);
-  const pad = 70;
-  const xs = files.map((_, i) => (files.length === 1 ? W / 2 : pad + (i * (W - 2 * pad)) / (files.length - 1)));
-  const pos = Object.fromEntries(files.map((f, i) => [f.file_path, { x: xs[i], r: 7 + 15 * Math.sqrt(f.chunks / maxChunks) }]));
+  const names = files.map((f) => f.file_path);
+  const shown = edges.filter((e) => e.source !== e.target && names.includes(e.source) && names.includes(e.target));
 
-  const shown = edges.filter((e) => pos[e.source] && pos[e.target]);
+  const importers = Object.fromEntries(names.map((p) => [p, []]));
+  shown.forEach((e) => importers[e.target].push(e.source));
+  const layer = {};
+  const depth = (p, seen) => {
+    if (layer[p] !== undefined) return layer[p];
+    const parents = importers[p].filter((q) => !seen.includes(q));
+    const d = parents.length ? 1 + Math.max(...parents.map((q) => depth(q, [...seen, p]))) : 0;
+    layer[p] = d;
+    return d;
+  };
+  names.forEach((p) => depth(p, []));
+  const order = [...files].sort((f, g) => layer[f.file_path] - layer[g.file_path] || g.chunks - f.chunks);
+
+  const pad = 70;
+  const pos = {};
+  order.forEach((f, i) => {
+    pos[f.file_path] = {
+      x: order.length === 1 ? W / 2 : pad + (i * (W - 2 * pad)) / (order.length - 1),
+      r: 6 + 13 * Math.sqrt(f.chunks / maxChunks),
+    };
+  });
+
+  const list = shown.map((e, i) => ({ s: e.source, t: e.target, i }));
+  const outOff = {};
+  const inOff = {};
+  order.forEach((f) => {
+    const p = f.file_path;
+    const step = Math.min(6, pos[p].r * 0.7);
+    const outs = list.filter((x) => x.s === p).sort((a, b) => pos[a.t].x - pos[b.t].x);
+    const ins = list.filter((x) => x.t === p).sort((a, b) => pos[a.s].x - pos[b.s].x);
+    outs.forEach((x, k) => { outOff[x.i] = (k - (outs.length - 1) / 2) * step; });
+    ins.forEach((x, k) => { inOff[x.i] = (k - (ins.length - 1) / 2) * step; });
+  });
+
+  const outSet = new Set();
+  const inSet = new Set();
+  shown.forEach((e) => {
+    if (e.source === selected) outSet.add(e.target);
+    if (e.target === selected) inSet.add(e.source);
+  });
+
+  const arcs = list
+    .map((x) => {
+      const x0 = pos[x.s].x + outOff[x.i];
+      const x1 = pos[x.t].x + inOff[x.i];
+      const y0 = baseY - pos[x.s].r;
+      const y1 = baseY - pos[x.t].r - 3;
+      const dist = Math.abs(x1 - x0);
+      const ry = Math.min(150, 14 + dist * 0.22);
+      const on = x.s === selected || x.t === selected;
+      const d = `M${x0.toFixed(1)},${y0.toFixed(1)} A${(dist / 2).toFixed(1)},${ry.toFixed(1)} 0 0 ${x1 > x0 ? 1 : 0} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+      return { on, key: x.i, d, out: x.s === selected };
+    })
+    .sort((a, b) => a.on - b.on);
+
   return (
-    <svg viewBox={`0 0 ${W} 300`} style={{ width: '100%', height: 'auto', display: 'block' }} role="img" aria-label="Import links between files">
+    <svg viewBox={`0 0 ${W} 265`} style={{ width: '100%', height: 'auto', display: 'block' }} role="img" aria-label="Import links between files">
       <defs>
-        <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-          <path d="M0,0 L10,5 L0,10 z" fill="context-stroke" />
+        <marker id="ah-out" viewBox="0 0 8 8" refX="6" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto">
+          <path d="M0,0 L8,4 L0,8 z" fill={C_OUT} />
+        </marker>
+        <marker id="ah-in" viewBox="0 0 8 8" refX="6" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto">
+          <path d="M0,0 L8,4 L0,8 z" fill={C_IN} />
         </marker>
       </defs>
-      {shown.map((e, i) => {
-        const a = pos[e.source].x;
-        const b = pos[e.target].x;
-        const rx = Math.abs(b - a) / 2;
-        const ry = Math.min(150, rx * 0.7);
-        const out = e.source === selected;
-        const inc = e.target === selected;
-        const color = out ? '#6366f1' : inc ? '#10b981' : '#cbd5e1';
-        const sweep = a < b ? 1 : 0;
-        return (
-          <path
-            key={i}
-            d={`M ${a},${baseY} A ${rx},${ry} 0 0 ${sweep} ${b},${baseY}`}
-            fill="none"
-            stroke={color}
-            strokeWidth={out || inc ? 1.8 : 1}
-            opacity={out || inc ? 0.95 : 0.55}
-            markerEnd="url(#arrow)"
-          />
-        );
-      })}
-      {files.map((f) => {
+      <line x1="40" y1={baseY} x2={W - 40} y2={baseY} stroke="#E2DFD7" strokeWidth="1" />
+      {arcs.map((a) =>
+        a.on ? (
+          <path key={a.key} d={a.d} fill="none" stroke={a.out ? C_OUT : C_IN} strokeWidth="2" markerEnd={`url(#${a.out ? 'ah-out' : 'ah-in'})`} />
+        ) : (
+          <path key={a.key} d={a.d} fill="none" stroke="#E7E4DC" strokeWidth="0.9" opacity="0.8" />
+        )
+      )}
+      {order.map((f) => {
         const { x, r } = pos[f.file_path];
-        const sel = f.file_path === selected;
-        const label = baseName(f.file_path);
+        const p = f.file_path;
+        const sel = p === selected;
+        const near = outSet.has(p) || inSet.has(p);
+        const fill = sel ? '#18181B' : outSet.has(p) ? C_OUT : inSet.has(p) ? C_IN : '#DDDAD0';
+        const lab = sel ? '#18181B' : near ? '#3F3F46' : '#8A8A93';
+        const label = baseName(p);
         return (
-          <g key={f.file_path} style={{ cursor: 'pointer' }} onClick={() => onSelect(f.file_path)}>
-            <title>{`${f.file_path} (${f.chunks} chunks)`}</title>
-            <circle cx={x} cy={baseY} r={r} fill={sel ? '#4f46e5' : '#a5b4fc'} stroke={sel ? '#312e81' : '#6366f1'} strokeWidth={sel ? 2 : 1} />
-            <text x={x} y={baseY + r + 16} textAnchor="middle" fontSize="11" fontFamily="ui-monospace, Menlo, Consolas, monospace" fill={sel ? '#0f172a' : '#475569'} fontWeight={sel ? 700 : 400}>
+          <g key={p} style={{ cursor: 'pointer' }} onClick={() => onSelect(p)}>
+            <title>{`${p} (${f.chunks} chunks)`}</title>
+            <rect x={x - 60} y={baseY - 30} width="120" height="100" fill="transparent" />
+            <circle cx={x} cy={baseY} r={r} fill={fill} />
+            {sel && <circle cx={x} cy={baseY} r={r + 4} fill="none" stroke="#18181B" strokeWidth="1.3" opacity="0.5" />}
+            <text x={x} y={baseY + r + 18} textAnchor="middle" fontSize="11.5" fontFamily="ui-monospace, Menlo, Consolas, monospace" fill={lab} fontWeight={sel ? 700 : 500}>
               {label.length > 16 ? `${label.slice(0, 15)}…` : label}
             </text>
+            <text x={x} y={baseY + r + 33} textAnchor="middle" fontSize="10.5" fill={lab}>{`${f.chunks} chunks`}</text>
           </g>
         );
       })}
@@ -138,7 +193,7 @@ export default function Home() {
             </div>
           </div>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginTop: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginTop: 14, paddingTop: 12, borderTop: '1px solid #E2DFD7' }}>
           <div className="stat-pill"><div className="stat-num">{currentRepo.files}</div><div className="stat-lbl">Files</div></div>
           <div className="stat-pill"><div className="stat-num">{currentRepo.chunks.toLocaleString()}</div><div className="stat-lbl">Code chunks</div></div>
           <div className="stat-pill"><div className="stat-num">{fmtDate(currentRepo.last_synced)}</div><div className="stat-lbl">Last synced</div></div>
@@ -152,11 +207,18 @@ export default function Home() {
             <div className="h-section">Import links</div>
             <div className="sub">Arrows point from the importing file to the file it imports. Circle size follows chunk count. The 8 largest files are shown.</div>
           </div>
-          <span className="mono muted" style={{ fontSize: 11 }}>{currentRepo.import_edge_count ?? edges.length} import links in total</span>
+          <span className="pill">
+            {edges.filter((e) => mapFiles.some((f) => f.file_path === e.source) && mapFiles.some((f) => f.file_path === e.target)).length} of {currentRepo.import_edge_count ?? edges.length} import links shown
+          </span>
         </div>
         {mapFiles.length ? (
           <>
             <DependencyMap files={mapFiles} edges={edges} selected={selected} onSelect={setPicked} />
+            <div className="legend">
+              <span><i className="legend-line" style={{ borderColor: '#0f766e' }} />Imports</span>
+              <span><i className="legend-line" style={{ borderColor: '#b45309' }} />Imported by</span>
+              <span><i className="legend-line" style={{ borderColor: '#E7E4DC' }} />Other links</span>
+            </div>
             {!currentRepo.is_demo && (currentRepo.files >= ((publicIndexing && publicIndexing.max_files) || 10) || edges.length === 0) && (
               <div className="notice notice-amber" style={{ marginTop: 8 }}>
                 <div className="notice-text">
@@ -177,8 +239,8 @@ export default function Home() {
                     <div className="mono" style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>{selFile.file_path.replace(/\\/g, '/')}</div>
                     <div className="kv">
                       <span>Chunks</span><span className="mono">{selFile.chunks}</span>
-                      <span>Imports</span><span className="mono">{list(imports)}</span>
-                      <span>Imported by</span><span className="mono">{list(importedBy)}</span>
+                      <span><i className="legend-line" style={{ borderColor: '#0f766e', width: 10 }} />Imports</span><span className="mono">{list(imports)}</span>
+                      <span><i className="legend-line" style={{ borderColor: '#b45309', width: 10 }} />Imported by</span><span className="mono">{list(importedBy)}</span>
                     </div>
                   </div>
                   <button type="button" className="link-btn" onClick={() => askAbout(selFile.file_path)}>Ask about this file →</button>
@@ -210,7 +272,7 @@ export default function Home() {
                 <span className="mono">{restFiles} other file{restFiles === 1 ? '' : 's'}</span>
                 <span className="muted">{restChunks} chunks · {Math.round((restChunks / total) * 100)}%</span>
               </div>
-              <div className="bar-track"><div className="bar-fill" style={{ width: `${(restChunks / total) * 100}%`, background: '#cbd5e1' }} /></div>
+              <div className="bar-track"><div className="bar-fill" style={{ width: `${(restChunks / total) * 100}%`, background: '#CCC8BD' }} /></div>
             </div>
           )}
         </div>

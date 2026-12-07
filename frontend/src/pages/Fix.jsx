@@ -75,7 +75,7 @@ export default function Fix() {
 
   return (
     <div className="pg">
-      <div className="card" style={{ borderLeft: '3px solid #6366f1' }}>
+      <div className="card" style={{ borderLeft: '3px solid #0f766e' }}>
         <div className="row-between">
           <div>
             <div className="h-section">Fix a bug</div>

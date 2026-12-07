@@ -128,7 +128,7 @@ export default function IndexRepo() {
 
   return (
     <div className="pg">
-      <div className="card" style={{ borderLeft: '3px solid #6366f1' }}>
+      <div className="card" style={{ borderLeft: '3px solid #0f766e' }}>
         <div className="h-section">Index a repository</div>
         <div className="sub">
           Fetches the repository's Python files from GitHub, splits them into chunks and builds the search index. Public repositories only. The demo repository is already indexed, so you can start with it.
@@ -200,7 +200,7 @@ export default function IndexRepo() {
           <div style={{ fontSize: 14, fontWeight: 700 }}>Indexing {job.repo}{indexing ? ` (folder ${indexing})` : ''}</div>
           <p className="sub">{job.message} It keeps running on the server if you leave this page.</p>
           <div className="progress" style={{ margin: '12px 0 8px' }}><i style={{ width: `${progressPercent(job)}%` }} /></div>
-          <div className="sub mono">
+          <div className="sub">
             {job.phase === 'fetching'
               ? `Fetching files from GitHub${job.files_total ? `: ${job.files_done} of ${job.files_total}` : '…'}`
               : `Embedding ${job.chunks_total} chunks · about ${Math.max(1, Math.ceil((job.estimated_seconds || 60) / 60))} min · ${Math.round(job.elapsed_seconds || 0)} s so far`}

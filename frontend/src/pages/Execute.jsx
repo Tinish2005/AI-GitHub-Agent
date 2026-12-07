@@ -59,7 +59,7 @@ export default function Execute() {
 
   return (
     <div className="pg">
-      <div className="card" style={{ borderLeft: '3px solid #6366f1' }}>
+      <div className="card" style={{ borderLeft: '3px solid #0f766e' }}>
         <div className="row-between">
           <div>
             <div className="h-section">Execute a workflow</div>
@@ -99,7 +99,7 @@ export default function Execute() {
         <div className="card">
           <div className="row-between" style={{ marginBottom: 10 }}>
             <span className="h-section">Execution results</span>
-            <span className="mono muted" style={{ fontSize: 10.5 }}>
+            <span className="pill">
               {result.completed ?? 0} completed · {result.failed ?? 0} failed · {result.skipped ?? 0} skipped · {seconds.toFixed(1)} s
             </span>
           </div>

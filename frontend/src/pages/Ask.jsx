@@ -101,7 +101,7 @@ export default function Ask() {
 
   return (
     <div className="pg">
-      <div className="card" style={{ borderLeft: '3px solid #6366f1' }}>
+      <div className="card" style={{ borderLeft: '3px solid #0f766e' }}>
         <div className="row-between">
           <div>
             <div className="h-section">Ask the codebase</div>
@@ -150,7 +150,7 @@ export default function Ask() {
           <div className="sub mono" style={{ marginBottom: 8 }}>{result.question}</div>
           <FormattedMarkdown text={result.answer} />
 
-          <div style={{ borderTop: '1px solid #f1f5f9', marginTop: 14, paddingTop: 12 }}>
+          <div style={{ borderTop: '1px solid #F4F3EF', marginTop: 14, paddingTop: 12 }}>
             <div className="h-section" style={{ marginBottom: 8 }}>Sources ({result.sources.length})</div>
             {result.sources.length === 0 ? (
               <div className="sub">No code was found for this question.</div>

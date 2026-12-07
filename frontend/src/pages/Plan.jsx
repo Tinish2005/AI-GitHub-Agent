@@ -34,7 +34,7 @@ export default function Plan() {
 
   return (
     <div className="pg">
-      <div className="card" style={{ borderLeft: '3px solid #6366f1' }}>
+      <div className="card" style={{ borderLeft: '3px solid #0f766e' }}>
         <div className="h-section">Plan a task</div>
         <div className="sub">Turns a goal into the steps the agent would run. Planning does not use AI calls and does not touch your code.</div>
 
@@ -65,7 +65,7 @@ export default function Plan() {
           <div className="row-between" style={{ marginBottom: 10 }}>
             <div>
               <span className="h-section">Plan</span>
-              <span className="mono muted" style={{ fontSize: 11, marginLeft: 8 }}>{steps.length} step{steps.length === 1 ? '' : 's'}</span>
+              <span className="muted" style={{ fontSize: 11, marginLeft: 8 }}>{steps.length} step{steps.length === 1 ? '' : 's'}</span>
             </div>
             {plan.strategy && <span className="mono muted" style={{ fontSize: 10.5 }}>strategy: {plan.strategy}</span>}
           </div>
