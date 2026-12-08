@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from backend.indexing.vector_store import QueryResult, VectorStore
 from backend.rag.context import (
-    DEFAULT_CONTEXT_BUDGET_CHARS,
+    adaptive_context_budget,
     AssembledContext,
     assemble_context,
 )
@@ -35,7 +35,7 @@ class RAGPipeline:
         llm: LLMClient,
         *,
         top_k: int = 5,
-        budget_chars: int = DEFAULT_CONTEXT_BUDGET_CHARS,
+        budget_chars: int | None = None,
     ) -> None:
         if top_k < 1:
             raise ValueError("top_k must be >= 1.")
@@ -56,7 +56,9 @@ class RAGPipeline:
             results = self.vector_store.query(question, top_k=self.top_k, repo=repo)
         else:
             results = self.vector_store.query(question, top_k=self.top_k)
-        context = assemble_context(results, budget_chars=self.budget_chars)
+        budget = (adaptive_context_budget(len(results)) if self.budget_chars is None
+                  else self.budget_chars)
+        context = assemble_context(results, budget_chars=budget)
         user_prompt = self._build_user_prompt(question, context)
         answer_text = self.llm.complete(SYSTEM_PROMPT, user_prompt)
 

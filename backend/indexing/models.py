@@ -69,6 +69,38 @@ class CodeChunk(BaseModel):
         return self.end_line - self.start_line + 1
 
 
+class ImportBinding(BaseModel):
+    """A syntactic import binding, not a resolved module or symbol."""
+    model_config = {"frozen": True}
+    module: str
+    imported_name: str | None = None
+    local_name: str
+    level: int = Field(default=0, ge=0)
+    line: int = Field(ge=1)
+
+
+class CallSite(BaseModel):
+    """A recognizable call expression at its original source line."""
+    model_config = {"frozen": True}
+    expression: str = Field(min_length=1)
+    line: int = Field(ge=1)
+
+
+class DependencyFacts(BaseModel):
+    """Versioned, unresolved AST evidence for a chunk's owning symbol."""
+    model_config = {"frozen": True}
+    version: Literal[1] = 1
+    definition_line: int = Field(ge=1)
+    module_imports: tuple[ImportBinding, ...] = ()
+    local_imports: tuple[ImportBinding, ...] = ()
+    call_sites: tuple[CallSite, ...] = ()
+    base_classes: tuple[str, ...] = ()
+    # None identifies old evidence without binding analysis.
+    module_uncertain_names: tuple[str, ...] | None = None
+    local_uncertain_names: tuple[str, ...] | None = None
+    receiver: str | None = None
+
+
 class ChunkMetadata(BaseModel):
     """
     Analysis-layer metadata attached to a `CodeChunk`.
@@ -101,6 +133,10 @@ class ChunkMetadata(BaseModel):
     calls: tuple[str, ...] = Field(
         default_factory=tuple,
         description="Function/method call names found inside the chunk (deduped, sorted).",
+    )
+
+    dependency_facts: DependencyFacts | None = Field(
+        default=None, description="Unresolved dependency evidence from the full source file.",
     )
 
     @field_validator("content_hash")

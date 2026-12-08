@@ -19,6 +19,15 @@ from backend.indexing.retrieval_diversity import covered_fraction, source_span
 
 
 DEFAULT_CONTEXT_BUDGET_CHARS: int = 6000
+MAX_ADAPTIVE_CONTEXT_BUDGET_CHARS: int = 18000
+CONTEXT_CHARS_PER_RESULT: int = 1200
+
+
+def adaptive_context_budget(result_count: int) -> int:
+    """Scale the Q&A budget with available results, within fixed bounds."""
+    return min(MAX_ADAPTIVE_CONTEXT_BUDGET_CHARS,
+               max(DEFAULT_CONTEXT_BUDGET_CHARS,
+                   result_count * CONTEXT_CHARS_PER_RESULT))
 
 
 @dataclass(frozen=True)

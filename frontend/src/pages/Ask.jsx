@@ -130,7 +130,7 @@ export default function Ask() {
           <label className="row sub" style={{ marginTop: 0 }}>
             Code snippets to use
             <select className="inp" style={{ width: 70, padding: '3px 6px' }} value={topK} onChange={(e) => setTopK(Number(e.target.value))}>
-              {[3, 5, 8, 10].map((n) => <option key={n} value={n}>{n}</option>)}
+              {[3, 5, 8, 10, 15].map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>
           <button type="button" className="btn btn-primary" onClick={() => send()} disabled={loading || !question.trim()}>

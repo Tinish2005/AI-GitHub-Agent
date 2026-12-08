@@ -5,7 +5,7 @@
   "files": 16,
   "dimension": 3072,
   "model": "models/gemini-embedding-001",
-  "built_at": "2026-12-07T20:32:34+00:00",
+  "built_at": "2026-12-08T09:53:47+00:00",
   "include": "src/",
   "branch": "main",
   "files_indexed": 19

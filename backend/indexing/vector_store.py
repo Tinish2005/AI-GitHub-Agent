@@ -21,6 +21,7 @@ import os
 import threading
 from collections import Counter
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +31,8 @@ from backend.indexing.models import ChunkMetadata, CodeChunk
 from backend.indexing.lexical_search import fuse_rankings, lexical_rank
 from backend.indexing.file_coverage import requested_files, reserve_file_coverage
 from backend.indexing.retrieval_diversity import diversify_ranked
+from backend.indexing.dependency_graph import DependencyGraph
+from backend.indexing.dependency_retrieval import select_with_dependencies
 
 
 DEFAULT_COLLECTION: str = "code_chunks"
@@ -68,6 +71,10 @@ class _Snapshot:
     metadatas: tuple
     vectors: np.ndarray | None  # marked read-only
     embedding_model: str | None
+
+    @cached_property
+    def dependency_graph(self) -> DependencyGraph:
+        return DependencyGraph(self.metadatas)
 
 
 def _file_signature(path: Path) -> tuple | None:
@@ -147,12 +154,17 @@ class QueryResult:
     # Higher is better. None means a legacy/semantic-only result. Keep distance
     # as actual cosine distance for API compatibility and diagnostics.
     retrieval_score: float | None = None
+    # Only set when graph expansion changes selection. This is a position,
+    # not a fabricated RRF or cosine score.
+    selection_rank: int | None = None
 
 
-def retrieval_order(result: QueryResult) -> tuple[bool, float, float]:
-    """Prefer fused relevance; retain distance ordering for legacy results."""
+def retrieval_order(result: QueryResult) -> tuple[int, float, float]:
+    """Keep graph selection order; otherwise use fused relevance or distance."""
+    if result.selection_rank is not None:
+        return (0, result.selection_rank, result.distance)
     score = result.retrieval_score
-    return (score is None, -score if score is not None else 0.0, result.distance)
+    return (2 if score is None else 1, -score if score is not None else 0.0, result.distance)
 
 
 class VectorStore:
@@ -181,6 +193,7 @@ class VectorStore:
         self._embedding_model: str | None = None  # model the vectors came from
         self._loaded: bool = False
         self._signature: tuple | None = None  # file fingerprint this state matches
+        self._snapshot: _Snapshot | None = None
 
     # ------------------------------------------------------------------
     # Public API
@@ -273,11 +286,13 @@ class VectorStore:
         top_k: int = 5,
         repo: str | None = None,
         hybrid: bool = True,
+        dependency_aware: bool = True,
     ) -> list[QueryResult]:
         """Return top-k code chunks using cosine and lexical rank fusion.
 
         Both searches use the same repository scope. Set hybrid=False for
-        semantic-only comparison. No extra embedding calls are required.
+        semantic-only comparison, or dependency_aware=False for hybrid-only.
+        Graph expansion does not require extra embedding calls.
         """
         if not text:
             raise ValueError("Query text must be non-empty.")
@@ -309,6 +324,9 @@ class VectorStore:
         semantic = candidates[np.argsort(distances[candidates], kind="stable")]
         scores: dict[int, float] = {}
         order = semantic[:k]
+        reserved: list[int] = []
+        lexical: list[int] = []
+        selection_changed = False
         if hybrid:
             pool = min(len(candidates), max(20, 4 * k))
             lexical = lexical_rank(text, self._documents, self._metadatas, candidates)
@@ -332,6 +350,25 @@ class VectorStore:
                                                  self._metadatas, k, reserved=reserved)
                     order = sorted(selected, key=lambda i: (-scores[i], distances[i], i))
 
+        if (hybrid and dependency_aware and k >= 3
+                and any(self._metadatas[i].get("dependency_facts") for i in order)):
+            # Snapshot-cached graph is shared by per-request VectorStore instances.
+            # After local writes, use the current rows instead of an old snapshot.
+            graph = (self._snapshot.dependency_graph if self._snapshot is not None
+                     else DependencyGraph(self._metadatas))
+            full_scores = fuse_rankings(semantic, lexical)
+            ranked = sorted(full_scores, key=lambda i: (-full_scores[i], distances[i], i))
+            expanded = select_with_dependencies(
+                graph, order, ranked_rows=ranked, allowed_rows=candidates,
+                documents=self._documents, metadatas=self._metadatas,
+                protected=reserved, relevance=full_scores, lexical_rows=lexical,
+            )
+            selection_changed = expanded != list(order)
+            if selection_changed:
+                order = expanded
+                # Keep the original RRF scores. A new dependency can be outside
+                # the original ranking pool and thus have no original RRF score.
+
         return [
             QueryResult(
                 chunk_id=self._ids[i],
@@ -339,8 +376,9 @@ class VectorStore:
                 metadata=dict(self._metadatas[i]),
                 distance=float(distances[i]),
                 retrieval_score=scores.get(int(i)),
+                selection_rank=rank if selection_changed else None,
             )
-            for i in order
+            for rank, i in enumerate(order)
         ]
 
     def all_metadata(self) -> list[dict[str, str]]:
@@ -408,6 +446,7 @@ class VectorStore:
         with _SNAPSHOT_LOCK:
             _SNAPSHOTS.pop(str(state_file), None)
         self._signature = None
+        self._snapshot = None
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -423,11 +462,13 @@ class VectorStore:
         if self._loaded and signature == self._signature:
             return
         if signature is None:
+            self._snapshot = None
             self._ids, self._documents, self._metadatas = [], [], []
             self._vectors = None
             self._embedding_model = None
         else:
             snapshot = _load_snapshot(state_file, signature)
+            self._snapshot = snapshot
             self._ids = list(snapshot.ids)
             self._documents = list(snapshot.documents)
             self._metadatas = list(snapshot.metadatas)  # dicts are shared, never edited in place
@@ -478,6 +519,7 @@ class VectorStore:
         temp_file.write_text(text, encoding="utf-8")
         os.replace(temp_file, state_file)
         self._signature = _file_signature(state_file)  # our own write is not an outside change
+        self._snapshot = None
 
 
 # ----------------------------------------------------------------------
@@ -533,6 +575,8 @@ def _meta_to_dict(
             out["imports"] = ",".join(metadata.imports)
         if metadata.calls:
             out["calls"] = ",".join(metadata.calls)
+        if metadata.dependency_facts is not None:
+            out["dependency_facts"] = metadata.dependency_facts.model_dump_json()
     return out
 
 

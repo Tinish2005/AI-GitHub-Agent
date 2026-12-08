@@ -22,6 +22,7 @@ import textwrap
 from pathlib import Path
 
 from backend.indexing.models import ChunkMetadata, CodeChunk
+from backend.indexing.dependency_extraction import FileDependencyFacts, extract_file_dependencies
 
 
 # ---------------------------------------------------------------------------
@@ -42,8 +43,10 @@ def extract_metadata(
     module path falls back to the file's stem (e.g. `ast_parser`).
     """
     file_imports = _extract_file_imports(chunk.file_path)
+    text = _read_source(chunk.file_path)
+    dependencies = extract_file_dependencies(text)
     chunk_calls = (
-        _fragment_calls(chunk, _read_source(chunk.file_path))
+        _fragment_calls(chunk, text)
         if chunk.is_fragment else _extract_calls(chunk.source)
     )
     return ChunkMetadata(
@@ -53,6 +56,7 @@ def extract_metadata(
         content_hash=_content_hash(chunk.source),
         imports=file_imports,
         calls=chunk_calls,
+        dependency_facts=dependencies.for_chunk(chunk) if dependencies is not None else None,
     )
 
 
@@ -76,8 +80,18 @@ def extract_metadata_for_chunks(
     imports_cache: dict[Path, tuple[str, ...]] = {}
     result: list[ChunkMetadata] = []
     calls_cache: dict[Path, list[tuple[int, str]] | None] = {}
+    dependency_cache: dict[Path, FileDependencyFacts | None] = {}
+    source_cache: dict[Path, str | None] = {}
 
     for chunk in chunks:
+        if chunk.file_path not in source_cache:
+            source_cache[chunk.file_path] = (
+                file_sources[chunk.file_path]
+                if file_sources is not None and chunk.file_path in file_sources
+                else _read_source(chunk.file_path)
+            )
+            dependency_cache[chunk.file_path] = extract_file_dependencies(source_cache[chunk.file_path])
+        dependencies = dependency_cache[chunk.file_path]
         file_imports = imports_cache.get(chunk.file_path)
         if file_imports is None:
             if file_sources is not None and chunk.file_path in file_sources:
@@ -89,12 +103,7 @@ def extract_metadata_for_chunks(
             imports_cache[chunk.file_path] = file_imports
 
         if chunk.is_fragment and chunk.file_path not in calls_cache:
-            text = (
-                file_sources[chunk.file_path]
-                if file_sources is not None and chunk.file_path in file_sources
-                else _read_source(chunk.file_path)
-            )
-            calls_cache[chunk.file_path] = _calls_with_lines(text)
+            calls_cache[chunk.file_path] = _calls_with_lines(source_cache[chunk.file_path])
         calls = (
             _fragment_calls(chunk, None, indexed=calls_cache.get(chunk.file_path))
             if chunk.is_fragment else _extract_calls(chunk.source)
@@ -108,6 +117,7 @@ def extract_metadata_for_chunks(
                 content_hash=_content_hash(chunk.source),
                 imports=file_imports,
                 calls=calls,
+                dependency_facts=dependencies.for_chunk(chunk) if dependencies is not None else None,
             )
         )
 
