@@ -30,8 +30,10 @@ import tempfile
 from pathlib import Path
 
 from backend.agent.fix_models import FixProposal
+from backend.agent.differential_validation import MAX_BASELINE_BYTES, SourceBaseline
 from backend.agent.validation_checks import ValidationCheck, default_checks
-from backend.agent.validation_models import CheckResult, RepoTarget, ValidationResult
+from backend.agent.validation_models import RepoTarget, ValidationResult
+from backend.agent.validation_runner import run_checks, aggregate_checks
 from backend.github.repo_snapshot import SnapshotError, safe_repo_path
 
 
@@ -63,6 +65,7 @@ class ValidationPipeline:
             return ValidationResult(
                 proposal_goal=proposal.goal,
                 checks=(),
+                planned_checks=len(self.checks),
                 passed=False,
                 score=0.0,
                 error=f"Proposal is not valid: {proposal.validation_error}",
@@ -110,10 +113,11 @@ class ValidationPipeline:
         )
 
         sandbox = self._make_sandbox()
+        baselines: dict[str, SourceBaseline] = {}
         try:
             if snapshot is not None:
                 self._fill_from_snapshot(sandbox, snapshot)
-            changed = self._apply_patch(sandbox, targets, strict_missing=strict_missing)
+            changed = self._apply_patch(sandbox, targets, strict_missing=strict_missing, baselines=baselines)
         except PatchApplyError as exc:
             self._cleanup(sandbox)
             return self._fatal(
@@ -128,22 +132,16 @@ class ValidationPipeline:
             )
 
         try:
-            results: list = []
-            for check in self.checks:
-                results.append(check.run(sandbox, changed))
+            results = run_checks(self.checks, sandbox, changed, baselines=baselines)
         finally:
             self._cleanup(sandbox)
 
-        non_skipped = [r for r in results if not r.skipped]
-        passed = all(r.passed for r in non_skipped) if non_skipped else True
-        score = (
-            sum(1 for r in non_skipped if r.passed) / len(non_skipped)
-            if non_skipped else 1.0
-        )
+        passed, score = aggregate_checks(results)
 
         return ValidationResult(
             proposal_goal=proposal.goal,
-            checks=tuple(results),
+            checks=results,
+            planned_checks=len(self.checks),
             passed=passed,
             score=score,
             base_commit=base_commit,
@@ -155,12 +153,12 @@ class ValidationPipeline:
     # Internal helpers
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def _fatal(proposal: FixProposal, error: str, *, base_commit: str = "",
+    def _fatal(self, proposal: FixProposal, error: str, *, base_commit: str = "",
                base_description: str = "") -> ValidationResult:
         return ValidationResult(
             proposal_goal=proposal.goal,
             checks=(),
+            planned_checks=len(self.checks),
             passed=False,
             score=0.0,
             error=error,
@@ -246,12 +244,18 @@ class ValidationPipeline:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.touch()
 
-    def _apply_patch(self, sandbox: Path, targets: list, *, strict_missing: bool) -> tuple:
+    def _apply_patch(self, sandbox: Path, targets: list, *, strict_missing: bool,
+                     baselines: dict[str, SourceBaseline] | None = None) -> tuple:
         """Apply the parsed diff to the sandbox; return the changed relative paths."""
         changed: list = []
 
         for patched_file, rel in targets:
             target = self._inside(sandbox, rel)
+
+            # Never compare against an intermediate version when a path occurs twice.
+            capture = (baselines is not None and rel.endswith(".py") and rel not in changed)
+            if baselines is not None and rel in changed:
+                baselines.pop(rel, None)
 
             if patched_file.is_removed_file:
                 if target.exists():
@@ -271,7 +275,13 @@ class ValidationPipeline:
 
             strict = exists and not patched_file.is_added_file
             if strict:
-                new_lines = self._reconstruct_strict(source_lines, patched_file, rel)
+                ranges = [] if capture and target.stat().st_size <= MAX_BASELINE_BYTES else None
+                new_lines = self._reconstruct_strict(source_lines, patched_file, rel, ranges=ranges)
+                if ranges is not None and baselines is not None:
+                    # Read the actual original bytes, before writing the patch.
+                    data = target.read_bytes()
+                    if len(data) <= MAX_BASELINE_BYTES:
+                        baselines[rel] = SourceBaseline(data, tuple(ranges))
             else:
                 new_lines = self._reconstruct(source_lines, patched_file)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -320,7 +330,7 @@ class ValidationPipeline:
         return result
 
     @classmethod
-    def _reconstruct_strict(cls, source_lines: list, patched_file, rel: str) -> list:  # type: ignore[no-untyped-def]
+    def _reconstruct_strict(cls, source_lines: list, patched_file, rel: str, *, ranges=None) -> list:  # type: ignore[no-untyped-def]
         """Apply hunks to a real file. Every context and removed line must match.
 
         Like the `patch` tool, a hunk may sit a few lines away from the line
@@ -339,8 +349,15 @@ class ValidationPipeline:
             if pos is None:
                 raise PatchApplyError(cls._mismatch(rel, hunk, source_lines, wanted, expected))
 
+            if ranges is not None and pos > cursor:
+                ranges.append((len(result) + 1, cursor + 1, pos - cursor))
             result.extend(source_lines[cursor:pos])
+            old_index = pos
             for line in hunk:
+                if line.is_context and ranges is not None:
+                    ranges.append((len(result) + 1, old_index + 1, 1))
+                if line.is_context or line.is_removed:
+                    old_index += 1
                 if line.is_added or line.is_context:
                     text = line.value
                     if not text.endswith("\n"):
@@ -348,6 +365,8 @@ class ValidationPipeline:
                     result.append(text)
             cursor = pos + len(wanted)
 
+        if ranges is not None and cursor < len(source_lines):
+            ranges.append((len(result) + 1, cursor + 1, len(source_lines) - cursor))
         result.extend(source_lines[cursor:])
         return result
 

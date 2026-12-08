@@ -33,7 +33,7 @@ def test_syntax_check_skips_when_no_py(tmp_path: Path) -> None:
     _make_file(tmp_path, "README.md", "hi")
     result = SyntaxCheck().run(tmp_path, ("README.md",))
     assert result.skipped is True
-    assert result.passed is True
+    assert result.passed is False
 
 
 def test_import_check_passes_stdlib(tmp_path: Path) -> None:
@@ -64,15 +64,16 @@ def test_import_check_skips_when_no_py(tmp_path: Path) -> None:
 def test_import_check_ignores_files_with_syntax_errors(tmp_path: Path) -> None:
     _make_file(tmp_path, "bad.py", "def x(:\n    pass\n")
     result = ImportCheck().run(tmp_path, ("bad.py",))
-    # ImportCheck doesn't crash; it skips broken files silently.
-    assert result.passed is True
+    # Broken files are not evidence that imports resolve.
+    assert result.skipped is True
+    assert result.passed is False
 
 
 def test_no_op_check_reports_skipped(tmp_path: Path) -> None:
     check = NoOpCheck("lint", "not yet")
     result = check.run(tmp_path, ("app.py",))
     assert result.skipped is True
-    assert result.passed is True
+    assert result.passed is False
     assert "not yet" in result.message
 
 

@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import Protocol
 
 from backend.agent.validation_models import CheckResult
+from backend.agent.ruff_check import RuffCheck
+from backend.agent.bandit_check import BanditCheck
 
 
 class ValidationCheck(Protocol):
@@ -41,12 +43,12 @@ class SyntaxCheck:
 
     def run(self, sandbox_root: Path, changed_files: tuple) -> CheckResult:
         start = time.perf_counter()
-        py_files = [f for f in changed_files if str(f).endswith(".py")]
+        py_files = [f for f in changed_files if str(f).endswith(".py")
+                    and (sandbox_root / f).is_file()]
         if not py_files:
             return CheckResult(
-                name=self.name, passed=True,
-                message="No Python files changed.", duration_ms=0.0,
-                skipped=True,
+                name=self.name, status="skipped",
+                message="No surviving Python files to inspect.", duration_ms=0.0,
             )
 
         for rel in py_files:
@@ -65,8 +67,8 @@ class SyntaxCheck:
                 )
             except Exception as exc:
                 return CheckResult(
-                    name=self.name, passed=False,
-                    message=f"{rel}: {type(exc).__name__}: {exc}",
+                    name=self.name, status="error",
+                    message=f"Could not inspect Python file ({type(exc).__name__}).",
                     duration_ms=(time.perf_counter() - start) * 1000.0,
                 )
 
@@ -94,15 +96,16 @@ class ImportCheck:
 
     def run(self, sandbox_root: Path, changed_files: tuple) -> CheckResult:
         start = time.perf_counter()
-        py_files = [f for f in changed_files if str(f).endswith(".py")]
+        py_files = [f for f in changed_files if str(f).endswith(".py")
+                    and (sandbox_root / f).is_file()]
         if not py_files:
             return CheckResult(
-                name=self.name, passed=True,
-                message="No Python files changed.", duration_ms=0.0,
-                skipped=True,
+                name=self.name, status="skipped",
+                message="No surviving Python files to inspect.", duration_ms=0.0,
             )
 
         missing: list = []
+        parsed_count = 0
         for rel in py_files:
             full = sandbox_root / rel
             if not full.is_file():
@@ -113,6 +116,7 @@ class ImportCheck:
                 # Syntax will be caught by SyntaxCheck - skip here.
                 continue
 
+            parsed_count += 1
             for node in tree.body:
                 if isinstance(node, ast.ImportFrom) and node.level > 0:
                     # Relative import (from .x import y): look next to the file.
@@ -124,6 +128,9 @@ class ImportCheck:
                     if not self._resolvable(name, sandbox_root):
                         missing.append(f"{rel}: {name}")
 
+        if parsed_count == 0:
+            return CheckResult(name=self.name, status="skipped",
+                               message="No syntactically valid Python files to inspect.")
         if missing:
             return CheckResult(
                 name=self.name, passed=False,
@@ -133,7 +140,7 @@ class ImportCheck:
             )
         return CheckResult(
             name=self.name, passed=True,
-            message=f"All imports resolved across {len(py_files)} file(s).",
+            message=f"All top-level imports resolved across {parsed_count} parsed file(s).",
             duration_ms=(time.perf_counter() - start) * 1000.0,
         )
 
@@ -186,9 +193,8 @@ class NoOpCheck:
 
     def run(self, sandbox_root: Path, changed_files: tuple) -> CheckResult:
         return CheckResult(
-            name=self.name, passed=True,
-            message=f"[skipped] {self.note}", duration_ms=0.0,
-            skipped=True,
+            name=self.name, status="skipped",
+            message=self.note, duration_ms=0.0,
         )
 
 
@@ -197,7 +203,7 @@ def default_checks() -> tuple:
     return (
         SyntaxCheck(),
         ImportCheck(),
-        NoOpCheck("lint", "Future: wire ruff / flake8 subprocess."),
-        NoOpCheck("tests", "Future: run pytest in a subprocess."),
-        NoOpCheck("security", "Future: wire bandit / secret-scan."),
+        RuffCheck(),
+        NoOpCheck("tests", "Runtime tests disabled for repository patches; local trusted-fixture testing only."),
+        BanditCheck(),
     )

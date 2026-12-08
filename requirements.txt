@@ -25,3 +25,7 @@ httpx>=0.28.1
 
 #---gemini key---
 google-generativeai>=0.8.0
+
+# --- Static patch validation (Upgrade 4) ---
+ruff==0.11.13
+bandit==1.8.6

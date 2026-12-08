@@ -162,17 +162,23 @@ export default function Fix() {
                     <div key={c.name} className="row" style={{ gap: 6 }}>
                       <span style={{ width: 14 }}>{c.skipped ? '–' : c.passed ? '✓' : '✗'}</span>
                       <span className="mono">{c.name}</span>
-                      <span style={{ opacity: 0.85 }}>{c.skipped ? 'not run' : c.message}</span>
+                      <span style={{ opacity: 0.85 }}>{c.skipped ? `not run: ${c.message || 'skipped'}` : `${['timeout', 'unavailable', 'error'].includes(c.status) ? `${c.status}: ` : ''}${c.message || ''}`}</span>
                     </div>
                   ))}
                 </div>
+                {typeof validation.coverage === 'number' && (
+                  <div className="notice-text" style={{ marginTop: 6 }}>
+                    Coverage: {validation.completed_checks}/{validation.configured_checks} checks completed ({Math.round(validation.coverage * 100)}%).
+                    Score: {Math.round(validation.score * 100)}% of non-skipped checks passed.
+                  </div>
+                )}
                 <div className="notice-text mono" style={{ marginTop: 8, fontSize: 10.5 }}>
                   {validation.base_description || 'Checked against the repository files'}
                   {validation.base_commit ? ` · commit ${validation.base_commit.slice(0, 7)}` : ''}
                   {sameDiff ? ' · same diff as proposed' : ' · the diff fingerprint does not match the proposal'}
                 </div>
                 <div className="notice-text" style={{ marginTop: 6, opacity: 0.85 }}>
-                  Passed means the patch fits the real files, parses, and its imports resolve. It does not mean the fix is correct. Tests and lint are not run.
+                  Passed means the non-skipped checks passed. Skipped checks provide no evidence of correctness. A passing report does not guarantee that the fix works.
                 </div>
               </div>
             </div>

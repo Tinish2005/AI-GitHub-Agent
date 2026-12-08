@@ -522,9 +522,9 @@ def make_validate_fix_tool(generator: FixGenerator, validator: ValidationPipelin
         if result.error:
             head += f"[!] fatal: {result.error}\n"
         lines = [head, "Checks:"]
+        lines.append(f"Coverage: {result.completed_checks}/{result.configured_checks} checks completed ({result.coverage:.0%})")
         for c in result.checks:
-            marker = "[skipped]" if c.skipped else ("[pass]" if c.passed else "[fail]")
-            lines.append(f"  {marker} {c.name}: {c.message}")
+            lines.append(f"  {c.marker} {c.name}: {c.report_message}")
         return "\n".join(lines)
 
     return Tool(

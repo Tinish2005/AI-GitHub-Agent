@@ -239,9 +239,9 @@ class ValidateExecutor:
             lines.append(f"Checked diff SHA-256: {result.diff_sha256}")
         if result.error:
             lines.append(f"[!] fatal: {result.error}")
+        lines.append(f"Coverage: {result.completed_checks}/{result.configured_checks} checks completed ({result.coverage:.0%})")
         for c in result.checks:
-            marker = "[skipped]" if c.skipped else ("[pass]" if c.passed else "[fail]")
-            lines.append(f"  {marker} {c.name}: {c.message}")
+            lines.append(f"  {c.marker} {c.name}: {c.report_message}")
         return "\n".join(lines)
 
 

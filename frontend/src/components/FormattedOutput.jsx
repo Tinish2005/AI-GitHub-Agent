@@ -398,13 +398,15 @@ export function ExecutionStepBody({ kind, status, output }) {
     }
 
     // Parse check lines: e.g. "[pass] syntax: message" or "[fail] tests: message"
-    const checkLines = rawText.split('\n').filter((l) => l.includes('[pass]') || l.includes('[fail]') || l.includes('[skipped]'));
+    const checkLines = rawText.split('\n').filter((l) => /^\s*\[(pass|fail|skipped)\]/.test(l));
+    const coverageLine = rawText.split('\n').find((l) => l.startsWith('Coverage: '));
     if (checkLines.length > 0) {
       return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+          {coverageLine && <div style={{ fontSize: 11.5 }}>{coverageLine}</div>}
           {checkLines.map((line, idx) => {
-            const isPass = line.includes('[pass]');
-            const isFail = line.includes('[fail]');
+            const isPass = /^\s*\[pass\]/.test(line);
+            const isFail = /^\s*\[fail\]/.test(line);
             const cleanText = line.replace(/\[(pass|fail|skipped)\]\s*/, '').trim();
 
             return (

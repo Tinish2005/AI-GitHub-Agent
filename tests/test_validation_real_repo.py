@@ -171,10 +171,13 @@ def test_creating_a_new_file_passes(tmp_path: Path) -> None:
     assert provider.calls[0]["paths"] == []
 
 
-def test_deleting_an_existing_file_passes_and_deleting_a_missing_one_fails(tmp_path: Path) -> None:
+def test_deletion_only_has_no_completed_checks_and_missing_file_fails(tmp_path: Path) -> None:
     provider = FakeProvider({"pkg/old.py": "x = 1\n"})
     delete = "--- a/pkg/old.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-x = 1\n"
-    assert _pipeline(tmp_path, provider).validate(_proposal(delete), repo=REPO).passed is True
+    result = _pipeline(tmp_path, provider).validate(_proposal(delete), repo=REPO)
+    assert result.error == ""  # The deletion applied; no source remained to inspect.
+    assert result.passed is False and result.coverage == 0.0
+    assert all(c.skipped for c in result.checks)
     missing = "--- a/pkg/gone.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-x = 1\n"
     result = _pipeline(tmp_path, provider).validate(_proposal(missing), repo=REPO)
     assert result.passed is False
