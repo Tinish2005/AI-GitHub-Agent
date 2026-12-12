@@ -61,8 +61,8 @@ class Settings(BaseSettings):
     public_index_max_files: int = Field(default=10, ge=1, le=50)
     public_index_max_chunks: int = Field(default=150, ge=1, le=2000)
     public_index_max_file_bytes: int = Field(default=200_000, ge=1_000)
-    public_index_per_ip_per_hour: int = Field(default=1, ge=1)
-    public_index_per_ip_per_day: int = Field(default=2, ge=1)
+    public_index_per_ip_per_hour: int = Field(default=3, ge=1)
+    public_index_per_ip_per_day: int = Field(default=5, ge=1)
     public_index_attempts_per_ip_per_hour: int = Field(default=20, ge=1)
     public_index_embeddings_per_day: int = Field(
         default=400, ge=0,

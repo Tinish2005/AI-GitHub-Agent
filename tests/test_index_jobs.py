@@ -31,6 +31,8 @@ KEY = "admin-key-for-tests"
 
 def settings(**kw) -> Settings:
     kw.setdefault("public_indexing_enabled", True)
+    kw.setdefault("public_index_per_ip_per_hour", 1)
+    kw.setdefault("public_index_per_ip_per_day", 2)
     return Settings(_env_file=None, **kw)
 
 
@@ -462,3 +464,31 @@ def test_admin_indexing_waits_for_a_running_job_and_then_gives_a_clear_conflict(
     api.guard.index_lock.release()
     ok = api.client.post("/index", json={"url": "https://github.com/fake/proj.git"}, headers=headers)
     assert ok.status_code == 200 and not api.guard.index_lock.locked()
+
+
+def test_updated_hourly_indexing_limit():
+    cfg = settings(
+        public_index_per_ip_per_hour=3,
+        public_index_per_ip_per_day=5,
+    )
+    guard = LimitGuard(cfg)
+    ip = "1.1.1.1"
+
+    for _ in range(3):
+        guard.charge_index_job(ip)
+
+    assert guard.index_hour.remaining(ip) == 0
+
+
+def test_updated_daily_indexing_limit():
+    cfg = settings(
+        public_index_per_ip_per_hour=3,
+        public_index_per_ip_per_day=5,
+    )
+    guard = LimitGuard(cfg)
+    ip = "1.1.1.1"
+
+    guard.charge_index_job(ip)
+
+    assert guard.index_day.remaining(ip) == 4
+    assert guard.index_hour.remaining(ip) == 2
